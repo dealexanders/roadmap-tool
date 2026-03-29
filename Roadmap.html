@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Roadmap Manager</title>
+    <style>
+        :root {
+            --bg-color: #0f172a; --card-bg: #1e293b; --text-main: #f1f5f9; --border: #334155;
+            --column-width: 30px; 
+            --color-milestone: #00e5ff; --color-dep: #facc15;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg-color); color: var(--text-main); margin: 0; overflow-x: hidden; }
+        .toolbar { padding: 15px 20px; background: var(--card-bg); border-bottom: 1px solid var(--border); display: flex; gap: 15px; align-items: center; position: sticky; top: 0; z-index: 100; }
+        .btn { padding: 8px 16px; border-radius: 4px; border: none; cursor: pointer; font-weight: 6f00; background: #334155; color: white; transition: 0.2s; outline: none; }
+        .btn:hover { filter: brightness(1.2); }
+        .btn-save { background: #10b981; } 
+        .btn-export { background: #3b82f6; } 
+        .btn-switcher { background: #475569; border-right: 8px solid transparent; }
+        .btn-toggle.active { background: var(--color-dep); color: black; }
+        .btn-small { padding: 2px 6px; font-size: 10px; border-radius: 3px; background: #475569; color: white; cursor: pointer; border: none; margin: 0 4px; }
+        .btn-small:hover { background: #64748b; }
+        
+        .gantt-container { display: flex; position: relative; }
+        .sidebar { width: 220px; background: var(--card-bg); border-right: 1px solid var(--border); flex-shrink: 0; z-index: 20; display: flex; flex-direction: column; }
+        .sidebar-header { height: 60px; box-sizing: border-box; display: flex; flex-direction: column; }
+        .sidebar-header-cell { height: 30px; width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0 15px; box-sizing: border-box; border-bottom: 1px solid var(--border); font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px; }
+        
+        .lane-label { box-sizing: border-box; padding: 0 15px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: bold; background: #1e293b; cursor: pointer; }
+        .lane-label:hover { background: #334155; }
+        
+        .timeline-wrapper { flex-grow: 1; overflow-x: auto; position: relative; }
+        .timeline-header { display: flex; flex-direction: column; height: 60px; background: var(--card-bg); }
+        .header-row { display: flex; height: 30px; width: fit-content; border-bottom: 1px solid var(--border); }
+        
+        .milestone-block { box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; line-height: 30px; border-right: 1px solid var(--border); color: var(--color-milestone); background: rgba(0, 229, 255, 0.05); }
+        .week-num { width: var(--column-width); box-sizing: border-box; flex-shrink: 0; text-align: center; font-size: 11px; line-height: 30px; border-right: 1px solid var(--border); color: #94a3b8; }
+        
+        #ganttBody { position: relative; }
+        .task-lane { box-sizing: border-box; border-bottom: 1px solid var(--border); position: relative; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: var(--column-width) 100%; }
+        
+        .task-bar { position: absolute; height: 30px; border-radius: 4px; cursor: move; display: flex; align-items: center; padding: 0 8px; font-size: 10px; white-space: nowrap; user-select: none; box-shadow: -2px 2px 6px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.2); transition: box-shadow 0.1s; color: white; }
+        .task-bar:hover { box-shadow: -2px 4px 10px rgba(0,0,0,0.8); }
+        
+        .task-title { overflow: hidden; text-overflow: ellipsis; width: 100%; cursor: text; pointer-events: auto; }
+        .resizer { position: absolute; right: 0; top: 0; width: 6px; height: 100%; cursor: ew-resize; background: rgba(0,0,0,0.2); }
+        
+        .conn-node { position: absolute; width: 10px; height: 10px; background: var(--color-dep); border-radius: 50%; top: 10px; cursor: crosshair; display: none; z-index: 60; border: 2px solid #000; box-sizing: border-box; }
+        .task-bar:hover .conn-node { display: block; }
+        .conn-node:hover { transform: scale(1.3); }
+        .node-left { left: -5px; } .node-right { right: -5px; }
+        
+        .dep-badge { position: absolute; background: #000; color: var(--color-dep); border: 1px solid var(--color-dep); border-radius: 10px; padding: 1px 4px; font-size: 8px; top: -8px; font-weight: bold; z-index: 60; display: none; }
+        .badge-left { left: 5px; } .badge-right { right: 5px; }
+        
+        .view-deps-off .dep-line { display: none; }
+        .view-deps-on .dep-badge { display: none !important; }
+        
+        .ms-indicator { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--color-milestone); z-index: 1; pointer-events: none; box-shadow: 0 0 8px var(--color-milestone); }
+        
+        #depCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; overflow: visible; }
+        .dep-path { fill: none; stroke: var(--color-dep); stroke-width: 2; pointer-events: stroke; cursor: pointer; transition: stroke-width 0.2s; }
+        .dep-path:hover { stroke-width: 4; stroke: #ef4444; } 
+        
+        .edit-input { width: 100%; background: #fff; color: #000; border: none; padding: 2px; font-size: inherit; font-family: inherit; box-sizing: border-box; outline: none; border-radius: 2px; }
+    </style>
+</head>
+<body class="view-deps-off"> 
+
+<div class="toolbar">
+    <div style="font-size: 16px; font-weight: bold;">ROADMAP</div>
+    <select id="zoomSwitcher" class="btn btn-switcher" onchange="changeZoom()"></select>
+    <button class="btn btn-save" onclick="saveToLocal()">SAVE</button>
+    <button class="btn btn-export" onclick="exportToXML()">Export XML</button>
+    <button class="btn btn-toggle" id="toggleDepsBtn" onclick="toggleDeps()">Show Deps: OFF</button>
+    <div id="status" style="font-size: 12px; color: #10b981;"></div>
+</div>
+
+<div class="gantt-container">
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-header-cell" style="color: var(--color-milestone);">MILESTONES</div>
+            <div class="sidebar-header-cell">
+                <span>RESOURCES / WEEKS</span>
+                <button class="btn-small" onclick="addResource()" title="Add Resource">Add+</button>
+            </div>
+        </div>
+        <div id="sidebarLanes"></div>
+    </div>
+    <div class="timeline-wrapper" id="timelineWrapper">
+        <div class="timeline-header" id="timelineHeader">
+            <div class="header-row" id="milestonesRow"></div>
+            <div class="header-row" id="weeksRow"></div>
+        </div>
+        <div id="ganttBody">
+            <svg id="depCanvas">
+                <defs>
+                    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#facc15" />
+                    </marker>
+                </defs>
+            </svg>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- Dynamic Role Color System ---
+    const dynamicHexColors = {
+        'BE': '#a855f7', 'FE': '#0ea5e9', 'UX': '#f97316', 'OPEN_POOL': '#475569'
+    };
+    const fallbackPalette = ['#ef4444', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#14b8a6', '#84cc16', '#06b6d4'];
+    let colorCounter = 0;
+
+    function getRoleColor(role) {
+        if (!role) return '#475569';
+        const r = String(role).toUpperCase();
+        if (dynamicHexColors[r]) return dynamicHexColors[r];
+        
+        const hex = fallbackPalette[colorCounter % fallbackPalette.length];
+        colorCounter++;
+        dynamicHexColors[r] = hex;
+        return hex;
+    }
+
+    // --- State Data ---
+    let milestonesData = [
+        { id: 1, name: 'M 1 - TEST NAME', weeks: 8 },
+        { id: 2, name: 'M 2 - TEST NAME', weeks: 8 },
+        { id: 3, name: 'M 3 - TEST NAME', weeks: 8 },
+        { id: 4, name: 'M 4 - TEST NAME', weeks: 8 },
+        { id: 5, name: 'M 5 - TEST NAME', weeks: 8 }
+    ];
+
+    let personnel = [
+        { id: 'BE1', role: 'BE', label: 'BE1 | BE' }, 
+        { id: 'BE2', role: 'BE', label: 'BE2 | BE' },
+        { id: 'FE1', role: 'FE', label: 'FE1 | FE' }, 
+        { id: 'FE2', role: 'FE', label: 'FE2 | FE' }, 
+        { id: 'FE3', role: 'FE', label: 'FE3 | FE' },
+        { id: 'UX1', role: 'UX', label: 'UX1 | UX' }, 
+        { id: 'UX2', role: 'UX', label: 'UX2 | UX' }, 
+        { id: 'Open_Pool', role: 'OPEN_POOL', label: 'Open Pool' }
+    ];
+
+    let taskData = [
+        // M1: 
+        { id: 1, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 1', start: 1, duration: 1.5 },
+        { id: 2, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 2', start: 2.5, duration: 1.5 },
+        { id: 3, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 3', start: 1, duration: 1.5 },
+        { id: 4, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 4', start: 2.5, duration: 1.5 },
+        { id: 5, owner: 'FE1', role: 'FE', name: 'Bogus FE Feature 1', start: 1, duration: 2.0 },
+        { id: 6, owner: 'FE1', role: 'FE', name: 'Bogus FE Feature 2', start: 3, duration: 1.0 },
+        { id: 7, owner: 'FE2', role: 'FE', name: 'Bogus FE Feature 3', start: 1, duration: 2.0 },
+        { id: 8, owner: 'FE2', role: 'FE', name: 'Bogus FE Feature 4', start: 3, duration: 1.0 },
+        { id: 9, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 1', start: 1, duration: 2.0 },
+        { id: 10, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 2', start: 3, duration: 1.0 },
+        { id: 11, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 3', start: 1, duration: 2.0 },
+        { id: 12, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 4', start: 3, duration: 1.0 },
+        
+        // M2: 
+        { id: 13, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 5', start: 5, duration: 1.5 },
+        { id: 14, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 6', start: 6.5, duration: 1.5 },
+        { id: 15, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 7', start: 5, duration: 1.5 },
+        { id: 16, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 8', start: 6.5, duration: 1.5 },
+        { id: 17, owner: 'FE1', role: 'FE', name: 'Bogus FE Feature 5', start: 5, duration: 2.0 },
+        { id: 18, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 6', start: 5, duration: 2.0 },
+        { id: 19, owner: 'FE2', role: 'FE', name: 'Bogus FE Feature 7', start: 5, duration: 2.0 },
+        { id: 20, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 8', start: 7, duration: 1.0 },
+        { id: 21, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 5', start: 5, duration: 2.0 },
+        { id: 22, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 6', start: 7, duration: 1.0 },
+        { id: 23, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 7', start: 5, duration: 2.0 },
+        { id: 24, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 8', start: 7, duration: 1.0 },
+
+        // M3: 
+        { id: 25, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 9', start: 9, duration: 2.0 },
+        { id: 26, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 10', start: 11, duration: 1.0 },
+        { id: 27, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 11', start: 9, duration: 2.0 },
+        { id: 28, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 12', start: 11, duration: 1.0 },
+        { id: 29, owner: 'FE1', role: 'FE', name: 'Bogus FE Feature 9', start: 9, duration: 2.0 },
+        { id: 30, owner: 'FE2', role: 'FE', name: 'Bogus FE Feature 10', start: 9, duration: 2.0 },
+        { id: 31, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 11', start: 9, duration: 2.0 },
+        { id: 32, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 12', start: 11, duration: 1.0 },
+        { id: 33, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 9', start: 9, duration: 2.0 },
+        { id: 34, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 10', start: 11, duration: 1.0 },
+        { id: 35, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 11', start: 9, duration: 2.0 },
+        { id: 36, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 12', start: 11, duration: 1.0 },
+
+        // M4: ML 
+        { id: 37, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 13', start: 13, duration: 2.0 },
+        { id: 38, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 14', start: 15, duration: 1.0 },
+        { id: 39, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 15', start: 13, duration: 2.0 },
+        { id: 40, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 16', start: 15, duration: 1.0 },
+        { id: 41, owner: 'FE1', role: 'FE', name: 'Bogus FE Feature 13', start: 13, duration: 2.0 },
+        { id: 42, owner: 'FE2', role: 'FE', name: 'Bogus FE Feature 14', start: 13, duration: 2.0 },
+        { id: 43, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 15', start: 13, duration: 2.0 },
+        { id: 44, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 16', start: 15, duration: 1.0 },
+        { id: 45, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 13', start: 13, duration: 2.0 },
+        { id: 46, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 14', start: 15, duration: 1.0 },
+        { id: 47, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 15', start: 13, duration: 2.0 },
+        { id: 48, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 16', start: 15, duration: 1.0 },
+
+        // M5: 
+        { id: 49, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 17', start: 17, duration: 2.0 },
+        { id: 50, owner: 'BE1', role: 'BE', name: 'Bogus BE Feature 18', start: 19, duration: 1.0 },
+        { id: 51, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 19', start: 17, duration: 2.0 },
+        { id: 52, owner: 'BE2', role: 'BE', name: 'Bogus BE Feature 20', start: 19, duration: 1.0 },
+        { id: 53, owner: 'FE1', role: 'FE', name: 'Bogus FE Feature 17', start: 17, duration: 2.0 },
+        { id: 54, owner: 'FE2', role: 'FE', name: 'Bogus FE Feature 18', start: 17, duration: 2.0 },
+        { id: 55, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 19', start: 17, duration: 2.0 },
+        { id: 56, owner: 'FE3', role: 'FE', name: 'Bogus FE Feature 20', start: 19, duration: 1.0 },
+        { id: 57, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 17', start: 17, duration: 2.0 },
+        { id: 58, owner: 'UX1', role: 'UX', name: 'Bogus UX Feature 18', start: 19, duration: 1.0 },
+        { id: 59, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 19', start: 17, duration: 2.0 },
+        { id: 60, owner: 'UX2', role: 'UX', name: 'Bogus UX Feature 20', start: 19, duration: 1.0 }
+    ];
+    let dependencies = [];
+
+    // --- View State ---
+    let currentZoom = 'all';
+    let COLUMN_WIDTH = 30;
+    let viewStartWeek = 1;
+    let viewEndWeek = 40;
+    let totalTimelineWeeks = 40;
+
+    let isDrawingLine = false;
+    let drawStartTask = null;
+    let tempPath = null;
+
+    function init() {
+        // Robust Error Handling for Corrupted Local Storage
+        try {
+            const savedMs = localStorage.getItem('bogus_v2_milestones');
+            const savedPers = localStorage.getItem('bogus_v2_personnel');
+            const savedTasks = localStorage.getItem('bogus_v2_roadmap');
+            const savedDeps = localStorage.getItem('bogus_v2_deps');
+            
+            if (savedMs) milestonesData = JSON.parse(savedMs);
+            if (savedPers) personnel = JSON.parse(savedPers);
+            if (savedTasks) taskData = JSON.parse(savedTasks);
+            if (savedDeps) dependencies = JSON.parse(savedDeps);
+        } catch (e) {
+            console.error("Cache parsing failed. Resetting to defaults to prevent blank screen.", e);
+            localStorage.removeItem('bogus_v2_milestones');
+            localStorage.removeItem('bogus_v2_personnel');
+            localStorage.removeItem('bogus_v2_roadmap');
+            localStorage.removeItem('bogus_v2_deps');
+            // Rely on the hardcoded defaults above
+        }
+        
+        personnel.forEach(p => getRoleColor(p.role));
+
+        updateZoomDropdown();
+        changeZoom(); 
+        
+        document.addEventListener('mousemove', handleDrawMove);
+        document.addEventListener('mouseup', handleDrawEnd);
+    }
+
+    // --- Core UI Modifiers (CRUD Logic) ---
+
+    function makeEditable(el, currentValue, onSave) {
+        el.innerHTML = `<input type="text" class="edit-input">`;
+        const input = el.querySelector('input');
+        input.value = currentValue; 
+        
+        // Prevent drag-and-drop from capturing the input clicks
+        input.onmousedown = (e) => e.stopPropagation();
+        
+        input.focus();
+        input.select();
+        
+        const finishEdit = () => {
+            if(input.value.trim() !== "") onSave(input.value.trim());
+            else onSave(currentValue); 
+        };
+        
+        input.onblur = finishEdit;
+        input.onkeydown = (e) => {
+            if (e.key === 'Enter') input.blur();
+            if (e.key === 'Escape') { input.value = currentValue; input.blur(); }
+        };
+    }
+
+    function addMilestone() {
+        const nextId = milestonesData.length > 0 ? Math.max(...milestonesData.map(m => m.id)) + 1 : 1;
+        milestonesData.push({ id: nextId, name: `MILESTONE ${nextId}`, weeks: 8 });
+        updateZoomDropdown();
+        changeZoom();
+    }
+
+    function changeMilestoneWeeks(index, delta) {
+        if (milestonesData[index].weeks + delta > 0) {
+            milestonesData[index].weeks += delta;
+            updateZoomDropdown();
+            changeZoom();
+        }
+    }
+
+    function addResource() {
+        const rId = prompt("Enter new Resource ID (e.g., DEV1):");
+        if (!rId) return;
+        const rRole = prompt("Enter Role/Domain Group (e.g., DEVOPS, BE, FE):", "BE") || "BE";
+        
+        getRoleColor(rRole); 
+        
+        const newRes = { id: rId, role: rRole.toUpperCase(), label: `${rId} | ${rRole.toUpperCase()}` };
+        const poolIndex = personnel.findIndex(p => p.id === 'Open_Pool');
+        if(poolIndex > -1) personnel.splice(poolIndex, 0, newRes);
+        else personnel.push(newRes);
+        
+        renderGantt();
+    }
+
+    function addTask() {
+        const nextId = taskData.length > 0 ? Math.max(...taskData.map(t => t.id)) + 1 : 1;
+        taskData.push({ id: nextId, owner: 'Open_Pool', role: 'OPEN_POOL', name: 'New Feature', start: 1, duration: 2.0, row: 0 });
+        renderGantt();
+    }
+
+    // --- Rendering Engines ---
+
+    function updateZoomDropdown() {
+        const select = document.getElementById('zoomSwitcher');
+        if(!select) return; // Failsafe
+        
+        select.innerHTML = `<option value="all" ${currentZoom === 'all' ? 'selected' : ''}>Zoom: Bird Eye</option>`;
+        milestonesData.forEach((m, i) => {
+            select.innerHTML += `<option value="${i}" ${currentZoom == i ? 'selected' : ''}>Zoom to ${escapeXml(m.name)}</option>`;
+        });
+    }
+
+    function changeZoom() {
+        totalTimelineWeeks = milestonesData.reduce((acc, m) => acc + m.weeks, 0);
+        const val = document.getElementById('zoomSwitcher').value;
+        currentZoom = val;
+        
+        if (val === 'all') {
+            COLUMN_WIDTH = 30; viewStartWeek = 1; viewEndWeek = totalTimelineWeeks;
+        } else {
+            COLUMN_WIDTH = 150; 
+            let mIndex = parseInt(val);
+            let m = milestonesData[mIndex];
+            
+            let startW = 1;
+            for(let i=0; i < mIndex; i++) startW += milestonesData[i].weeks;
+            
+            viewStartWeek = startW;
+            viewEndWeek = startW + m.weeks - 1;
+        }
+        document.documentElement.style.setProperty('--column-width', COLUMN_WIDTH + 'px');
+        renderTimeline(); 
+        renderGantt();
+    }
+
+    function toggleDeps() {
+        const body = document.body;
+        const btn = document.getElementById('toggleDepsBtn');
+        if (body.classList.contains('view-deps-off')) {
+            body.classList.replace('view-deps-off', 'view-deps-on');
+            btn.classList.add('active'); btn.innerText = 'Show Deps: ON';
+        } else {
+            body.classList.replace('view-deps-on', 'view-deps-off');
+            btn.classList.remove('active'); btn.innerText = 'Show Deps: OFF';
+        }
+    }
+
+    function renderTimeline() {
+        const milestonesRow = document.getElementById('milestonesRow');
+        const weeksRow = document.getElementById('weeksRow');
+        const wrapper = document.getElementById('timelineWrapper');
+        const ganttBody = document.getElementById('ganttBody');
+        const timelineHeader = document.getElementById('timelineHeader');
+
+        milestonesRow.innerHTML = ''; weeksRow.innerHTML = '';
+        wrapper.querySelectorAll('.ms-indicator').forEach(el => el.remove());
+
+        const totalWeeksInView = viewEndWeek - viewStartWeek + 1;
+        const bodyWidth = totalWeeksInView * COLUMN_WIDTH;
+        timelineHeader.style.width = bodyWidth + 'px';
+        ganttBody.style.width = bodyWidth + 'px';
+
+        let currentAbsWeek = 1;
+
+        milestonesData.forEach((m, idx) => {
+            const msStart = currentAbsWeek;
+            const msEnd = currentAbsWeek + m.weeks - 1;
+            currentAbsWeek += m.weeks;
+
+            if (msEnd < viewStartWeek || msStart > viewEndWeek) return;
+
+            const visibleStart = Math.max(msStart, viewStartWeek);
+            const visibleEnd = Math.min(msEnd, viewEndWeek);
+            const visibleWeeks = visibleEnd - visibleStart + 1;
+
+            const msDiv = document.createElement('div');
+            msDiv.className = 'milestone-block'; 
+            msDiv.style.width = (visibleWeeks * COLUMN_WIDTH) + 'px';
+            
+            msDiv.innerHTML = `
+                <button class="btn-small" onclick="changeMilestoneWeeks(${idx}, -1)">-</button>
+                <span class="ms-name" style="cursor:text; padding:0 10px;">${escapeXml(m.name)}</span>
+                <button class="btn-small" onclick="changeMilestoneWeeks(${idx}, 1)">+</button>
+            `;
+            
+            msDiv.querySelector('.ms-name').ondblclick = (e) => {
+                makeEditable(e.target, m.name, (newVal) => { m.name = newVal; updateZoomDropdown(); renderTimeline(); });
+            };
+
+            milestonesRow.appendChild(msDiv);
+
+            for (let i = visibleStart; i <= visibleEnd; i++) {
+                const wDiv = document.createElement('div');
+                wDiv.className = 'week-num'; wDiv.innerText = 'W' + i;
+                
+                if (i === msEnd) {
+                    wDiv.style.borderRight = '2px solid var(--color-milestone)';
+                    const msLine = document.createElement('div');
+                    msLine.className = 'ms-indicator'; 
+                    msLine.style.left = ((i - viewStartWeek + 1) * COLUMN_WIDTH) + 'px';
+                    wrapper.appendChild(msLine);
+                }
+                weeksRow.appendChild(wDiv);
+            }
+        });
+
+        if (currentZoom === 'all') {
+            const addMsBtn = document.createElement('button');
+            addMsBtn.className = 'btn-small';
+            addMsBtn.style.margin = '4px 10px';
+            addMsBtn.innerText = 'Add+';
+            addMsBtn.onclick = addMilestone;
+            milestonesRow.appendChild(addMsBtn);
+        }
+    }
+
+    function renderGantt() {
+        const sidebar = document.getElementById('sidebarLanes');
+        const body = document.getElementById('ganttBody');
+        const bodyWidth = (viewEndWeek - viewStartWeek + 1) * COLUMN_WIDTH;
+        
+        Array.from(body.children).forEach(child => { if(child.tagName !== 'svg') child.remove(); });
+        sidebar.innerHTML = ''; 
+
+        personnel.forEach((person, index) => {
+            const isPool = person.id === 'Open_Pool';
+            const laneHeight = isPool ? 180 : 45;
+
+            const labelContainer = document.createElement('div');
+            labelContainer.className = 'lane-label';
+            labelContainer.style.height = laneHeight + 'px';
+            
+            const nameSpan = document.createElement('span');
+            nameSpan.innerText = person.label;
+            nameSpan.style.flexGrow = '1';
+            
+            if (!isPool) {
+                nameSpan.ondblclick = (e) => {
+                    makeEditable(e.target, person.label, (newVal) => { person.label = newVal; renderGantt(); });
+                };
+                labelContainer.oncontextmenu = (e) => {
+                    e.preventDefault();
+                    if(confirm(`Delete resource '${person.label}'? All assigned tasks will move to Open Pool.`)) {
+                        taskData.filter(t => t.owner === person.id).forEach(t => { t.owner = 'Open_Pool'; t.role = 'OPEN_POOL'; });
+                        personnel.splice(index, 1);
+                        renderGantt();
+                    }
+                };
+            }
+            
+            labelContainer.appendChild(nameSpan);
+
+            if (isPool) {
+                const addBtn = document.createElement('button');
+                addBtn.className = 'btn-small';
+                addBtn.innerText = 'Add+';
+                addBtn.onclick = addTask;
+                labelContainer.appendChild(addBtn);
+            }
+
+            sidebar.appendChild(labelContainer);
+
+            const lane = document.createElement('div');
+            lane.className = 'task-lane';
+            lane.style.width = bodyWidth + 'px';
+            lane.style.height = laneHeight + 'px';
+            lane.dataset.owner = person.id;
+            lane.dataset.role = person.role;
+            
+            let laneTasks = taskData.filter(t => t.owner === person.id);
+            let stackCounters = {};
+
+            laneTasks.forEach(task => {
+                if ((task.start + task.duration - 1) < viewStartWeek || task.start > viewEndWeek) return;
+
+                let taskRow = task.row || 0;
+                let key = `${task.start}_${taskRow}`;
+                if (!stackCounters[key]) stackCounters[key] = 0;
+                let stackIndex = stackCounters[key]++;
+
+                const bar = document.createElement('div');
+                bar.className = `task-bar`; 
+                bar.id = `task-${task.id}`;
+                
+                // Directly assign dynamically generated HEX code
+                bar.style.backgroundColor = getRoleColor(task.role);
+                
+                let leftPx = (task.start - viewStartWeek) * COLUMN_WIDTH + (stackIndex * 5);
+                let topPx = 7 + (taskRow * 45) + (stackIndex * 5);
+                
+                bar.style.left = leftPx + 'px';
+                bar.style.top = topPx + 'px';
+                bar.style.width = (task.duration * COLUMN_WIDTH) + 'px';
+                bar.style.zIndex = 10 + stackIndex; 
+                bar.title = `${task.name} (Duration: ${task.duration}w)`;
+                
+                bar.innerHTML = `
+                    <div class="dep-badge badge-left" id="badge-in-${task.id}"></div>
+                    <div class="task-title">${escapeXml(task.name)}</div>
+                    <div class="dep-badge badge-right" id="badge-out-${task.id}"></div>
+                    <div class="resizer"></div>
+                    <div class="conn-node node-left" data-taskid="${task.id}" data-type="in"></div>
+                    <div class="conn-node node-right" data-taskid="${task.id}" data-type="out"></div>
+                `;
+                
+                const titleEl = bar.querySelector('.task-title');
+                titleEl.ondblclick = (e) => {
+                    e.stopPropagation();
+                    makeEditable(titleEl, task.name, (newVal) => { task.name = newVal; renderGantt(); });
+                };
+
+                bar.oncontextmenu = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if(confirm(`Delete task '${task.name}'?`)) {
+                        taskData = taskData.filter(t => t.id !== task.id);
+                        dependencies = dependencies.filter(d => d.from !== task.id && d.to !== task.id);
+                        renderGantt();
+                    }
+                };
+                
+                attachTaskEvents(bar, task, titleEl);
+                lane.appendChild(bar);
+            });
+            body.appendChild(lane);
+        });
+        
+        document.querySelectorAll('.node-right').forEach(node => {
+            node.addEventListener('mousedown', (e) => {
+                e.stopPropagation(); 
+                isDrawingLine = true;
+                drawStartTask = node.dataset.taskid;
+                createTempLine();
+            });
+        });
+        
+        renderDependencies();
+    }
+
+    function attachTaskEvents(el, task, titleEl) {
+        let isResizing = false;
+        const ganttBody = document.getElementById('ganttBody');
+
+        el.onmousedown = (e) => {
+            if (e.target.classList.contains('conn-node')) return; 
+            if (e.target.tagName === 'INPUT') return; 
+            
+            // Ignore double clicks so the edit input box can trigger properly
+            if (e.detail === 2) return;
+
+            isResizing = (e.target.classList.contains('resizer'));
+            let startX = e.pageX; let startLeft = parseFloat(el.style.left); let startWidth = parseFloat(el.style.width);
+            el.style.zIndex = '50'; 
+
+            const move = (e) => {
+                const deltaX = e.pageX - startX;
+                if (isResizing) {
+                    const newWidth = Math.max(10, startWidth + deltaX);
+                    el.style.width = newWidth + 'px';
+                    task.duration = Math.max(0.5, Math.round((newWidth / COLUMN_WIDTH) * 10) / 10);
+                } else {
+                    const newLeft = startLeft + deltaX;
+                    el.style.left = newLeft + 'px';
+                    task.start = Math.max(1, Math.round(((newLeft / COLUMN_WIDTH) + viewStartWeek) * 10) / 10);
+
+                    const rect = ganttBody.getBoundingClientRect();
+                    if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
+                        const offsetY = e.clientY - rect.top;
+                        const lanes = Array.from(ganttBody.children).filter(c => c.classList.contains('task-lane'));
+                        let targetLane = lanes.find(l => offsetY >= l.offsetTop && offsetY <= (l.offsetTop + l.offsetHeight));
+                        
+                        if (targetLane) {
+                            if (el.parentElement !== targetLane) {
+                                targetLane.appendChild(el);
+                                task.owner = targetLane.dataset.owner;
+                                task.role = targetLane.dataset.role;
+                                el.style.backgroundColor = getRoleColor(task.role);
+                            }
+                            
+                            let localY = e.clientY - targetLane.getBoundingClientRect().top - 15;
+                            el.style.top = localY + 'px';
+                            
+                            let maxRows = targetLane.dataset.owner === 'Open_Pool' ? 3 : 0;
+                            task.row = Math.max(0, Math.min(Math.floor(localY / 45), maxRows));
+                        }
+                    }
+                }
+                renderDependencies(); 
+            };
+
+            const up = () => {
+                document.removeEventListener('mousemove', move);
+                document.removeEventListener('mouseup', up);
+                renderGantt(); 
+            };
+            document.addEventListener('mousemove', move);
+            document.addEventListener('mouseup', up);
+        };
+    }
+
+    function renderDependencies() {
+        const svg = document.getElementById('depCanvas');
+        svg.querySelectorAll('.dep-line').forEach(el => el.remove());
+
+        taskData.forEach(task => {
+            const outCount = dependencies.filter(d => d.from == task.id).length;
+            const inCount = dependencies.filter(d => d.to == task.id).length;
+
+            const badgeOut = document.getElementById(`badge-out-${task.id}`);
+            const badgeIn = document.getElementById(`badge-in-${task.id}`);
+
+            if (badgeOut) {
+                badgeOut.style.display = outCount > 0 ? 'block' : 'none';
+                badgeOut.innerText = outCount > 0 ? `${outCount} →` : '';
+            }
+            if (badgeIn) {
+                badgeIn.style.display = inCount > 0 ? 'block' : 'none';
+                badgeIn.innerText = inCount > 0 ? `← ${inCount}` : '';
+            }
+        });
+
+        dependencies.forEach((dep, index) => {
+            if(!taskData.find(t => t.id === dep.from) || !taskData.find(t => t.id === dep.to)) return;
+
+            const elFrom = document.getElementById(`task-${dep.from}`);
+            const elTo = document.getElementById(`task-${dep.to}`);
+            
+            if(elFrom && elTo) {
+                const rectFrom = elFrom.getBoundingClientRect();
+                const rectTo = elTo.getBoundingClientRect();
+                const bodyRect = document.getElementById('ganttBody').getBoundingClientRect();
+                
+                const startX = (rectFrom.right - bodyRect.left);
+                const startY = (rectFrom.top - bodyRect.top) + 15; 
+                const endX = (rectTo.left - bodyRect.left);
+                const endY = (rectTo.top - bodyRect.top) + 15;
+
+                const pathString = getOrthogonalPath(startX, startY, endX, endY);
+                
+                const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', pathString);
+                path.setAttribute('class', 'dep-path dep-line');
+                path.setAttribute('marker-end', 'url(#arrow)');
+                
+                path.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dependencies.splice(index, 1);
+                    renderDependencies();
+                });
+
+                svg.appendChild(path);
+            }
+        });
+    }
+
+    function getOrthogonalPath(x1, y1, x2, y2) {
+        if (x2 > x1 + 20) {
+            return `M ${x1} ${y1} L ${x1 + 15} ${y1} L ${x1 + 15} ${y2} L ${x2} ${y2}`;
+        } else {
+            return `M ${x1} ${y1} L ${x1 + 15} ${y1} L ${x1 + 15} ${y1 + 20} L ${x2 - 15} ${y1 + 20} L ${x2 - 15} ${y2} L ${x2} ${y2}`;
+        }
+    }
+
+    function createTempLine() {
+        const svg = document.getElementById('depCanvas');
+        tempPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        tempPath.setAttribute('class', 'dep-path dep-line');
+        tempPath.setAttribute('stroke-dasharray', '5,5');
+        svg.appendChild(tempPath);
+    }
+
+    function handleDrawMove(e) {
+        if (!isDrawingLine || !drawStartTask) return;
+        const elFrom = document.getElementById(`task-${drawStartTask}`);
+        const bodyRect = document.getElementById('ganttBody').getBoundingClientRect();
+        
+        const startX = (elFrom.getBoundingClientRect().right - bodyRect.left);
+        const startY = (elFrom.getBoundingClientRect().top - bodyRect.top) + 15;
+        const mouseX = e.clientX - bodyRect.left;
+        const mouseY = e.clientY - bodyRect.top;
+
+        tempPath.setAttribute('d', getOrthogonalPath(startX, startY, mouseX, mouseY));
+    }
+
+    function handleDrawEnd(e) {
+        if (!isDrawingLine) return;
+        isDrawingLine = false;
+        if (tempPath) tempPath.remove();
+        
+        if (e.target.classList.contains('node-left')) {
+            const targetTask = e.target.dataset.taskid;
+            const isDuplicate = dependencies.find(d => d.from == drawStartTask && d.to == targetTask);
+            if (drawStartTask !== targetTask && !isDuplicate) {
+                dependencies.push({ from: parseInt(drawStartTask), to: parseInt(targetTask) });
+                const body = document.body;
+                if (body.classList.contains('view-deps-off')) toggleDeps();
+                renderDependencies();
+            }
+        }
+        drawStartTask = null;
+    }
+
+    function saveToLocal() {
+        localStorage.setItem('bogus_v2_milestones', JSON.stringify(milestonesData));
+        localStorage.setItem('bogus_v2_personnel', JSON.stringify(personnel));
+        localStorage.setItem('bogus_v2_roadmap', JSON.stringify(taskData));
+        localStorage.setItem('bogus_v2_deps', JSON.stringify(dependencies));
+        document.getElementById('status').innerText = 'System Saved Local.';
+        setTimeout(() => document.getElementById('status').innerText = '', 3000);
+    }
+
+    function escapeXml(unsafe) {
+        if(!unsafe) return '';
+        return String(unsafe).replace(/[<>&'"]/g, function (c) {
+            switch (c) {
+                case '<': return '&lt;';
+                case '>': return '&gt;';
+                case '&': return '&amp;';
+                case '\'': return '&apos;';
+                case '"': return '&quot;';
+            }
+        });
+    }
+
+    /* --- Fully Restored Draw.io XML Export Logic --- */
+    function exportToXML() {
+        const EXPORT_COL_WIDTH = 50; 
+        const TOTAL_EXPORT_WEEKS = milestonesData.reduce((acc, m) => acc + m.weeks, 0);
+        
+        // Full Draw.io XML Wrapper restored to prevent strict parser rejection
+        let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
+        xml += '<mxfile version="21.0.0">\n';
+        xml += '  <diagram id="bogus_roadmap" name="Roadmap">\n';
+        xml += `    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${Math.max(2000, TOTAL_EXPORT_WEEKS * EXPORT_COL_WIDTH)}" pageHeight="1200" background="#1e293b">\n`;
+        xml += '      <root>\n';
+        xml += '        <mxCell id="0" />\n';
+        xml += '        <mxCell id="1" parent="0" />\n';
+
+        const HEADER_OFFSET = 60; 
+
+        xml += `        <mxCell id="header_ms_label" value="MILESTONES" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#1e293b;fontColor=#00e5ff;strokeColor=#334155;fontStyle=1;align=center;" vertex="1" parent="1">\n`;
+        xml += `          <mxGeometry x="-220" y="0" width="220" height="30" as="geometry" />\n`;
+        xml += `        </mxCell>\n`;
+        xml += `        <mxCell id="header_wk_label" value="RESOURCES / WEEKS" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#1e293b;fontColor=#94a3b8;strokeColor=#334155;fontStyle=1;align=center;" vertex="1" parent="1">\n`;
+        xml += `          <mxGeometry x="-220" y="30" width="220" height="30" as="geometry" />\n`;
+        xml += `        </mxCell>\n`;
+
+        let currentExportWeek = 0;
+        milestonesData.forEach((m) => {
+            let x = currentExportWeek * EXPORT_COL_WIDTH;
+            let width = m.weeks * EXPORT_COL_WIDTH;
+            xml += `        <mxCell id="ms_${m.id}" value="${escapeXml(m.name)}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#1e293b;fontColor=#00e5ff;strokeColor=#334155;fontStyle=1" vertex="1" parent="1">\n`;
+            xml += `          <mxGeometry x="${x}" y="0" width="${width}" height="30" as="geometry" />\n`;
+            xml += `        </mxCell>\n`;
+            currentExportWeek += m.weeks;
+        });
+
+        for (let w = 1; w <= TOTAL_EXPORT_WEEKS; w++) {
+            let x = (w - 1) * EXPORT_COL_WIDTH;
+            xml += `        <mxCell id="week_${w}" value="W${w}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#1e293b;fontColor=#94a3b8;strokeColor=#334155;" vertex="1" parent="1">\n`;
+            xml += `          <mxGeometry x="${x}" y="30" width="${EXPORT_COL_WIDTH}" height="30" as="geometry" />\n`;
+            xml += `        </mxCell>\n`;
+        }
+
+        let laneY = HEADER_OFFSET;
+        personnel.forEach((p, idx) => {
+            let laneH = p.id === 'Open_Pool' ? 180 : 45;
+            let labelText = p.label ? p.label : `${p.id} | ${p.role}`;
+            xml += `        <mxCell id="lane_label_${idx}" value="${escapeXml(labelText)}" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#94a3b8;fontStyle=1" vertex="1" parent="1">\n`;
+            xml += `          <mxGeometry x="-220" y="${laneY}" width="200" height="${laneH}" as="geometry" />\n`;
+            xml += `        </mxCell>\n`;
+            xml += `        <mxCell id="lane_line_${idx}" value="" style="line;strokeWidth=1;html=1;strokeColor=#334155;" vertex="1" parent="1">\n`;
+            xml += `          <mxGeometry x="0" y="${laneY + laneH}" width="${TOTAL_EXPORT_WEEKS * EXPORT_COL_WIDTH}" height="1" as="geometry" />\n`;
+            xml += `        </mxCell>\n`; // This correctly closes the lane separator line.
+            laneY += laneH;
+        });
+
+        let stackCountersExp = {};
+        taskData.forEach(task => {
+            let taskRow = task.row || 0;
+            let key = `${task.owner}_${task.start}_${taskRow}`;
+            if (!stackCountersExp[key]) stackCountersExp[key] = 0;
+            let stackIdx = stackCountersExp[key]++;
+
+            let color = getRoleColor(task.role);
+            let x = (task.start - 1) * EXPORT_COL_WIDTH + (stackIdx * 5);
+            let width = task.duration * EXPORT_COL_WIDTH;
+            
+            let tY = HEADER_OFFSET;
+            for(let p of personnel) {
+                if(p.id === task.owner) break;
+                tY += (p.id === 'Open_Pool' ? 180 : 45);
+            }
+            let y = tY + 7 + (taskRow * 45) + (stackIdx * 5);
+
+            xml += `        <mxCell id="task_${task.id}" value="${escapeXml(task.name)}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=${color};fontColor=#ffffff;strokeColor=none;fontSize=10;" vertex="1" parent="1">\n`;
+            xml += `          <mxGeometry x="${x}" y="${y}" width="${width}" height="30" as="geometry" />\n`;
+            xml += `        </mxCell>\n`;
+        });
+
+        dependencies.forEach((dep, idx) => {
+            if(!taskData.find(t => t.id === dep.from) || !taskData.find(t => t.id === dep.to)) return;
+
+            xml += `        <mxCell id="edge_${idx}" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#facc15;strokeWidth=2;" edge="1" parent="1" source="task_${dep.from}" target="task_${dep.to}">\n`;
+            xml += `          <mxGeometry relative="1" as="geometry" />\n`;
+            xml += `        </mxCell>\n`;
+        });
+
+        xml += '      </root>\n';
+        xml += '    </mxGraphModel>\n';
+        xml += '  </diagram>\n';
+        xml += '</mxfile>';
+
+        const blob = new Blob([xml], { type: 'application/xml' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'bogus_roadmap.drawio.xml';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    init();
+</script>
+</body>
+</html>
